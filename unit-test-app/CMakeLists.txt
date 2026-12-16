@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../components")
-set(TEST_COMPONENTS tlv_protocol)
+set(TEST_COMPONENTS tlv_protocol sensor_link)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 if("${IDF_TARGET}" STREQUAL "linux")
