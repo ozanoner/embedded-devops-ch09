@@ -23,7 +23,7 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_event_handler_register_with(loop, SENSOR_LINK_EVENT,
                                                     ESP_EVENT_ANY_ID,
                                                     on_sensor_link_event, NULL));
-    ESP_ERROR_CHECK(SensorLink_init(loop));
+    ESP_ERROR_CHECK(SensorLink_init(loop, SensorLink_port()));
 }
 
 static void on_sensor_link_event(void *arg, esp_event_base_t base, int32_t id, void *data)
