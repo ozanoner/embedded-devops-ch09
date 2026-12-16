@@ -1,0 +1,361 @@
+        -:    0:Source:components/tlv_protocol/tlv.c
+        -:    0:Graph:./build/esp-idf/tlv_protocol/CMakeFiles/__idf_tlv_protocol.dir/tlv.c.gcno
+        -:    0:Data:./build/esp-idf/tlv_protocol/CMakeFiles/__idf_tlv_protocol.dir/tlv.c.gcda
+        -:    0:Runs:1
+        -:    1:#include "tlv.h"
+        -:    2:
+        -:    3:#include <string.h>
+        -:    4:
+        -:    5:/* CRC-8, polynomial 0x07, initial value 0x00, one character at a time. */
+        -:    6:
+function crc8_byte called 12 returned 100% blocks executed 100%
+       12:    7:static uint8_t crc8_byte(uint8_t crc, uint8_t ch)
+        -:    8:{
+       12:    9:    crc ^= ch;
+      108:   10:    for (int bit = 0; bit < 8; bit++) {
+branch  0 taken 89%
+branch  1 taken 11% (fallthrough)
+       96:   11:        if ((crc & 0x80u) != 0u) {
+branch  0 taken 48% (fallthrough)
+branch  1 taken 52%
+       46:   12:            crc = (uint8_t)((crc << 1) ^ 0x07u);
+        -:   13:        } else {
+       50:   14:            crc = (uint8_t)(crc << 1);
+        -:   15:        }
+        -:   16:    }
+       12:   17:    return crc;
+        -:   18:}
+        -:   19:
+function crc8 called 2 returned 100% blocks executed 100%
+        2:   20:static uint8_t crc8(const uint8_t *text, size_t size)
+        -:   21:{
+        2:   22:    uint8_t crc = 0;
+        -:   23:
+       14:   24:    for (size_t i = 0; i < size; i++) {
+branch  0 taken 86%
+branch  1 taken 14% (fallthrough)
+       12:   25:        crc = crc8_byte(crc, text[i]);
+        -:   26:    }
+        2:   27:    return crc;
+        -:   28:}
+        -:   29:
+        -:   30:/* 0 to 15, or 0xFF when the character is not a hex digit. */
+function hex_value called 2 returned 100% blocks executed 67%
+        2:   31:static uint8_t hex_value(uint8_t ch)
+        -:   32:{
+        2:   33:    if ((ch >= '0') && (ch <= '9')) {
+branch  0 taken 50% (fallthrough)
+branch  1 taken 50%
+        -:   34:        return (uint8_t)(ch - '0');
+        -:   35:    }
+        1:   36:    if ((ch >= 'A') && (ch <= 'F')) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        1:   37:        return (uint8_t)(ch - 'A' + 10u);
+        -:   38:    }
+    #####:   39:    if ((ch >= 'a') && (ch <= 'f')) {
+branch  0 never executed (fallthrough)
+branch  1 never executed
+    #####:   40:        return (uint8_t)(ch - 'a' + 10u);
+        -:   41:    }
+        -:   42:    return 0xFFu;
+        -:   43:}
+        -:   44:
+        -:   45:/* 0 to 9, or 0xFF when the character is not a digit. */
+function digit_value called 6 returned 100% blocks executed 100%
+        6:   46:static uint8_t digit_value(uint8_t ch)
+        -:   47:{
+        6:   48:    if ((ch >= '0') && (ch <= '9')) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        6:   49:        return (uint8_t)(ch - '0');
+        -:   50:    }
+        -:   51:    return 0xFFu;
+        -:   52:}
+        -:   53:
+function Tlv_reset called 0 returned 0% blocks executed 0%
+    #####:   54:void Tlv_reset(TlvParser *parser)
+        -:   55:{
+    #####:   56:    if (parser == NULL) {
+branch  0 never executed (fallthrough)
+branch  1 never executed
+        -:   57:        return;
+        -:   58:    }
+        -:   59:
+        -:   60:    /* The counters survive: they describe the link, not the frame we drop. */
+    #####:   61:    parser->position = 0u;
+    #####:   62:    parser->frame_length = 0u;
+        -:   63:}
+        -:   64:
+        -:   65:/* Moves buffer[from..position) to the front and returns how many are left. */
+function compact_from called 1 returned 100% blocks executed 67%
+        1:   66:static uint8_t compact_from(TlvParser *parser, uint8_t from)
+        -:   67:{
+        1:   68:    uint8_t kept = (uint8_t)(parser->position - from);
+        -:   69:
+        1:   70:    if (kept != 0u) {
+branch  0 taken 0% (fallthrough)
+branch  1 taken 100%
+    #####:   71:        memmove(parser->buffer, &parser->buffer[from], (size_t)kept);
+        -:   72:    }
+        1:   73:    return kept;
+        -:   74:}
+        -:   75:
+        -:   76:/* After a failed frame, the characters already consumed may hold the start of
+        -:   77:   the frame behind it. Keep them, so one corrupted frame does not cost the next. */
+function drop_to_start_char called 0 returned 0% blocks executed 0%
+    #####:   78:static uint8_t drop_to_start_char(TlvParser *parser)
+        -:   79:{
+    #####:   80:    for (uint8_t i = 1u; i < parser->position; i++) {
+branch  0 never executed
+branch  1 never executed (fallthrough)
+    #####:   81:        if (parser->buffer[i] == TLV_START_CHAR) {
+branch  0 never executed (fallthrough)
+branch  1 never executed
+    #####:   82:            return compact_from(parser, i);
+call    0 never executed
+        -:   83:        }
+        -:   84:    }
+        -:   85:    return 0u;
+        -:   86:}
+        -:   87:
+function Tlv_feed called 8 returned 100% blocks executed 75%
+        8:   88:TlvResult Tlv_feed(TlvParser *parser, uint8_t next_char, TlvFrame *decoded_frame)
+        -:   89:{
+        8:   90:    if ((parser == NULL) || (decoded_frame == NULL)) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        -:   91:        return TLV_ERR_FORMAT;
+        -:   92:    }
+        -:   93:
+        -:   94:    /* Wait for the start character; anything else is line noise and is dropped. */
+        8:   95:    if ((parser->position == 0u) && (next_char != TLV_START_CHAR)) {
+branch  0 taken 12% (fallthrough)
+branch  1 taken 88%
+branch  2 taken 100% (fallthrough)
+branch  3 taken 0%
+        -:   96:        return TLV_INCOMPLETE;
+        -:   97:    }
+        -:   98:
+        8:   99:    parser->buffer[parser->position] = next_char;
+        8:  100:    parser->position++;
+        -:  101:
+        8:  102:    TlvResult pending = TLV_INCOMPLETE;
+        -:  103:
+        -:  104:    /* One character can leave a whole frame behind, after a failed frame is rescanned. */
+        8:  105:    for (;;) {
+        8:  106:        if (parser->position < TLV_HEADER_LEN) {
+branch  0 taken 62% (fallthrough)
+branch  1 taken 38%
+        -:  107:            return pending;
+        -:  108:        }
+        -:  109:
+        5:  110:        if (parser->frame_length == 0u) {
+branch  0 taken 20% (fallthrough)
+branch  1 taken 80%
+        1:  111:            uint8_t high = digit_value(parser->buffer[2]);
+        1:  112:            uint8_t low = digit_value(parser->buffer[3]);
+        1:  113:            uint8_t value_len = 0xFFu; /* invalid until both digits check out */
+        -:  114:
+        1:  115:            if ((high != 0xFFu) && (low != 0xFFu)) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        1:  116:                value_len = (uint8_t)((high * 10u) + low);
+        -:  117:            }
+       1*:  118:            if (value_len > TLV_MAX_VALUE_LEN) {
+branch  0 taken 0% (fallthrough)
+branch  1 taken 100%
+    #####:  119:                parser->length_errors++;
+    #####:  120:                pending = TLV_ERR_LENGTH;
+    #####:  121:                parser->position = drop_to_start_char(parser);
+call    0 never executed
+    #####:  122:                continue;
+        -:  123:            }
+        1:  124:            parser->frame_length = (uint8_t)(TLV_HEADER_LEN + value_len + TLV_CRC_LEN);
+        -:  125:        }
+        -:  126:
+        5:  127:        if (parser->position < parser->frame_length) {
+branch  0 taken 20% (fallthrough)
+branch  1 taken 80%
+        -:  128:            return pending;
+        -:  129:        }
+        -:  130:
+        1:  131:        uint8_t value_len = (uint8_t)((digit_value(parser->buffer[2]) * 10u) +
+        1:  132:                                      digit_value(parser->buffer[3]));
+        1:  133:        uint8_t high = hex_value(parser->buffer[parser->frame_length - 2u]);
+        1:  134:        uint8_t low = hex_value(parser->buffer[parser->frame_length - 1u]);
+        1:  135:        uint8_t received_crc = (uint8_t)((high << 4) | low);
+        1:  136:        uint8_t expected_crc = crc8(parser->buffer,
+        -:  137:                                    (size_t)(parser->frame_length - TLV_CRC_LEN));
+        -:  138:
+        1:  139:        if (((high != 0xFFu) && (low != 0xFFu)) && (received_crc == expected_crc)) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+branch  2 taken 100% (fallthrough)
+branch  3 taken 0%
+        1:  140:            decoded_frame->type = parser->buffer[1];
+        1:  141:            decoded_frame->length = value_len;
+        1:  142:            memcpy(decoded_frame->value, &parser->buffer[TLV_HEADER_LEN], (size_t)value_len);
+call    0 returned 100%
+        -:  143:
+        1:  144:            uint8_t consumed = parser->frame_length;
+        -:  145:
+        1:  146:            parser->frame_length = 0u;
+        1:  147:            parser->position = compact_from(parser, consumed);
+call    0 returned 100%
+        1:  148:            return TLV_OK;
+        -:  149:        }
+        -:  150:
+    #####:  151:        parser->crc_errors++;
+    #####:  152:        pending = TLV_ERR_CRC;
+    #####:  153:        parser->position = drop_to_start_char(parser);
+call    0 never executed
+    #####:  154:        parser->frame_length = 0u;
+        -:  155:    }
+        -:  156:}
+        -:  157:
+function Tlv_encode called 1 returned 100% blocks executed 100%
+        1:  158:size_t Tlv_encode(uint8_t *buffer, size_t buffer_size,
+        -:  159:                  uint8_t type, const uint8_t *value, uint8_t value_len)
+        -:  160:{
+        1:  161:    static const char hex_digits[] = "0123456789ABCDEF";
+        -:  162:
+        1:  163:    if (buffer == NULL) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        -:  164:        return 0u;
+        -:  165:    }
+        1:  166:    if (value_len > TLV_MAX_VALUE_LEN) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        -:  167:        return 0u;
+        -:  168:    }
+        1:  169:    if ((value == NULL) && (value_len != 0u)) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        -:  170:        return 0u;
+        -:  171:    }
+        -:  172:
+        1:  173:    size_t frame_len = (size_t)TLV_HEADER_LEN + (size_t)value_len + (size_t)TLV_CRC_LEN;
+        -:  174:
+        1:  175:    if (buffer_size < frame_len) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        -:  176:        return 0u;
+        -:  177:    }
+        -:  178:
+        1:  179:    buffer[0] = (uint8_t)TLV_START_CHAR;
+        1:  180:    buffer[1] = type;
+        1:  181:    buffer[2] = (uint8_t)('0' + (value_len / 10u));
+        1:  182:    buffer[3] = (uint8_t)('0' + (value_len % 10u));
+        1:  183:    if (value_len != 0u) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        1:  184:        memcpy(&buffer[TLV_HEADER_LEN], value, (size_t)value_len);
+        -:  185:    }
+        -:  186:
+        1:  187:    uint8_t crc = crc8(buffer, (size_t)TLV_HEADER_LEN + (size_t)value_len);
+        -:  188:
+        1:  189:    buffer[frame_len - 2u] = (uint8_t)hex_digits[crc >> 4];
+        1:  190:    buffer[frame_len - 1u] = (uint8_t)hex_digits[crc & 0x0Fu];
+        1:  191:    return frame_len;
+        -:  192:}
+        -:  193:
+function Tlv_put_decimal called 0 returned 0% blocks executed 0%
+    #####:  194:uint8_t Tlv_put_decimal(uint8_t *value, uint8_t value_size, int16_t number)
+        -:  195:{
+    #####:  196:    char reversed[5]; /* five digits carry the widest int16 */
+    #####:  197:    int32_t magnitude = (number < 0) ? -(int32_t)number : (int32_t)number;
+    #####:  198:    uint8_t digits = 0u;
+    #####:  199:    uint8_t used;
+        -:  200:
+    #####:  201:    do {
+    #####:  202:        reversed[digits] = (char)('0' + (magnitude % 10));
+    #####:  203:        magnitude /= 10;
+    #####:  204:        digits++;
+    #####:  205:    } while (magnitude > 0);
+branch  0 never executed
+branch  1 never executed (fallthrough)
+        -:  206:
+    #####:  207:    used = (uint8_t)(digits + ((number < 0) ? 1u : 0u));
+    #####:  208:    if ((value == NULL) || (used > value_size)) {
+branch  0 never executed (fallthrough)
+branch  1 never executed
+        -:  209:        return 0u;
+        -:  210:    }
+        -:  211:
+    #####:  212:    uint8_t at = 0u;
+        -:  213:
+    #####:  214:    if (number < 0) {
+branch  0 never executed (fallthrough)
+branch  1 never executed
+    #####:  215:        value[at] = (uint8_t)'-';
+    #####:  216:        at++;
+        -:  217:    }
+    #####:  218:    for (uint8_t i = digits; i > 0u; i--) {
+branch  0 never executed
+branch  1 never executed (fallthrough)
+    #####:  219:        value[at] = (uint8_t)reversed[i - 1u];
+    #####:  220:        at++;
+        -:  221:    }
+        -:  222:    return used;
+        -:  223:}
+        -:  224:
+function Tlv_get_decimal called 1 returned 100% blocks executed 86%
+        1:  225:TlvResult Tlv_get_decimal(const uint8_t *value, uint8_t value_len, int16_t *number)
+        -:  226:{
+        1:  227:    uint8_t at = 0u;
+        1:  228:    int32_t magnitude = 0;
+        1:  229:    int negative = 0;
+        -:  230:
+        1:  231:    if ((value == NULL) || (number == NULL) || (value_len == 0u)) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+branch  2 taken 100% (fallthrough)
+branch  3 taken 0%
+        -:  232:        return TLV_ERR_FORMAT;
+        -:  233:    }
+        -:  234:
+        1:  235:    if (value[0] == (uint8_t)'-') {
+branch  0 taken 0% (fallthrough)
+branch  1 taken 100%
+    #####:  236:        negative = 1;
+    #####:  237:        at = 1u;
+        -:  238:    }
+        1:  239:    if (at == value_len) {
+branch  0 taken 100%
+branch  1 taken 0%
+        -:  240:        return TLV_ERR_FORMAT; /* a sign on its own */
+        -:  241:    }
+        -:  242:
+        3:  243:    for (; at < value_len; at++) {
+branch  0 taken 67%
+branch  1 taken 33% (fallthrough)
+        2:  244:        uint8_t digit = digit_value(value[at]);
+        -:  245:
+        2:  246:        if (digit == 0xFFu) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        -:  247:            return TLV_ERR_FORMAT;
+        -:  248:        }
+        2:  249:        magnitude = (magnitude * 10) + (int32_t)digit;
+        2:  250:        if (magnitude > 32768L) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        -:  251:            return TLV_ERR_FORMAT; /* wider than int16, stop before the maths wraps */
+        -:  252:        }
+        -:  253:    }
+        -:  254:
+        1:  255:    if (negative) {
+branch  0 taken 0% (fallthrough)
+branch  1 taken 100%
+    #####:  256:        *number = (int16_t)(-magnitude);
+        1:  257:    } else if (magnitude > 32767L) {
+branch  0 taken 100% (fallthrough)
+branch  1 taken 0%
+        -:  258:        return TLV_ERR_FORMAT;
+        -:  259:    } else {
+        1:  260:        *number = (int16_t)magnitude;
+        -:  261:    }
+        -:  262:    return TLV_OK;
+        -:  263:}
