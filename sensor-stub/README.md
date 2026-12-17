@@ -18,8 +18,18 @@ Built for the ESP32-C3. The link is UART1 at 115200 8N1, crossed with fan-app:
 | RX, GPIO5 | TX |
 | GND | GND |
 
-Both pins are set at the top of `main/main.c`. Change them there, not in the
+Both pins are set at the top of `main/stub_link.c`. Change them there, not in the
 build configuration.
+
+## Fault injection mode
+
+Press the BOOT button (GPIO9) to switch between normal and fault injection mode.
+Entering fault mode prints the fault table, then the stub reconfigures its UART every
+10 seconds, walking through the entries in `main/faults.c`: baud 95, 90 and 85 percent
+of 115200, then 7 data bits, even parity, 2 stop bits, and inverted TX. While fault mode is active the stub does not parse its input: any
+bytes it reads are answered with a temperature report. After the last entry the stub
+returns to normal mode on its own; a button press at any time also cancels fault mode
+and restores 115200 8N1 with no inversion.
 
 ## Build and flash
 
