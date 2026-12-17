@@ -1,0 +1,40 @@
+name: Run Fuzzer
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - components/tlv_protocol/tlv.c
+  workflow_dispatch:
+
+jobs:
+  fuzzing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create Empty .env
+        run: touch .env
+
+      - name: Run Fuzzer in Dev Container
+        uses: devcontainers/ci@v0.3
+        with:
+          push: never
+          runCmd: |
+            cd fuzz
+            mkdir -p build/corpus
+            clang -g -O1 -fsanitize=fuzzer,address,undefined \
+              -I../components/tlv_protocol/include \
+              fuzz_tlv.c ../components/tlv_protocol/tlv.c \
+              -o build/fuzz_tlv
+            cd build
+            ./fuzz_tlv -max_total_time=60 corpus/
+
+      - name: Upload Fuzzer Crash Inputs
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzzer-crash-inputs
+          path: fuzz/build/crash-*
+          if-no-files-found: ignore

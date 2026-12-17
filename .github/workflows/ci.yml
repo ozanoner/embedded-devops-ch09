@@ -39,3 +39,4 @@ jobs:
           path: |
             unit-test-app/test.log
             unit-test-app/*.gcov
+
