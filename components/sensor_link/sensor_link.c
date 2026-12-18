@@ -1,5 +1,6 @@
 #include "sensor_link.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "freertos/FreeRTOS.h"
@@ -24,7 +25,7 @@ typedef struct
 /* The port comes from the caller, so one image holds one link. */
 static SensorLink s_link;
 
-static void poll_once(SensorLink *link);
+static bool send_poll(SensorLink *link);
 static void link_task(void *arg);
 
 static void post_temperature(SensorLink *link, int16_t degrees)
@@ -66,32 +67,45 @@ esp_err_t SensorLink_init(esp_event_loop_handle_t loop, const SensorLinkPort *po
     return ESP_OK;
 }
 
-static void poll_once(SensorLink *link)
+static bool send_poll(SensorLink *link)
 {
     uint8_t request[TLV_MAX_FRAME_LEN];
-    uint8_t chunk[64];
-    TlvFrame decoded;
     size_t request_len;
-    int waited_ms = 0;
 
     request_len = Tlv_encode(request, sizeof request, (uint8_t)TLV_TYPE_POLL, NULL, 0u);
     if ((request_len == 0u) || (link->port->send(request, request_len) != request_len))
     {
         post_failure(link, "the port did not take the poll");
-        return;
+        return false;
     }
+    return true;
+}
 
-    while (waited_ms < SENSOR_LINK_REPLY_MS)
+/* The link's own task: it reads the port all the time and sends a poll every
+ * SENSOR_LINK_POLL_MS, so the application is never held by the sensor. */
+static void link_task(void *arg)
+{
+    SensorLink *link = arg;
+    uint8_t chunk[64];
+    TlvFrame decoded;
+    TickType_t next_poll = xTaskGetTickCount();
+    TickType_t deadline = 0;
+    bool waiting = false;
+
+    for (;;)
     {
-        int received = link->port->read(chunk, sizeof chunk, READ_STEP_MS);
+        TickType_t now = xTaskGetTickCount();
 
-        waited_ms += READ_STEP_MS;
-        if (received <= 0)
+        if ((int32_t)(now - next_poll) >= 0)
         {
-            continue;
+            next_poll = now + pdMS_TO_TICKS(SENSOR_LINK_POLL_MS);
+            waiting = send_poll(link);
+            deadline = now + pdMS_TO_TICKS(SENSOR_LINK_REPLY_MS);
         }
 
-        for (int i = 0; i < received; i++)
+        int received = link->port->read(chunk, sizeof chunk, READ_STEP_MS);
+
+        for (int i = 0; (received > 0) && (i < received); i++)
         {
             TlvResult result = Tlv_feed(&link->parser, chunk[i], &decoded);
             int16_t degrees = 0;
@@ -104,7 +118,8 @@ static void poll_once(SensorLink *link)
             {
                 post_failure(link, "a frame failed its length or checksum");
                 Tlv_reset(&link->parser);
-                return;
+                waiting = false;
+                continue;
             }
             if (decoded.type != (uint8_t)TLV_TYPE_TEMP_REPORT)
             {
@@ -117,23 +132,14 @@ static void poll_once(SensorLink *link)
                 continue;
             }
             post_temperature(link, degrees);
-            return;
+            waiting = false;
         }
-    }
 
-    post_failure(link, "no reply inside the reply window");
-    Tlv_reset(&link->parser);
-}
-
-/* The link's own task: one poll, then the rest of the second belongs to the
- * scheduler, so the application is never held by the sensor. */
-static void link_task(void *arg)
-{
-    SensorLink *link = arg;
-
-    for (;;)
-    {
-        poll_once(link);
-        vTaskDelay(pdMS_TO_TICKS(SENSOR_LINK_POLL_MS));
+        if (waiting && ((int32_t)(xTaskGetTickCount() - deadline) >= 0))
+        {
+            post_failure(link, "no reply inside the reply window");
+            Tlv_reset(&link->parser);
+            waiting = false;
+        }
     }
 }
