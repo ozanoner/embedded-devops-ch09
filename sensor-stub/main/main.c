@@ -4,6 +4,7 @@
 
 #include "button.h"
 #include "faults.h"
+#include "stress.h"
 #include "stub_frames.h"
 #include "stub_link.h"
 #include "tlv.h"
@@ -30,10 +31,16 @@ void app_main(void)
 
     for (;;)
     {
-        if (Button_take_toggle())
+        if (Button_take_toggle() && !Stress_active())
         {
             Faults_toggle();
             Tlv_reset(&parser);
+            slot_start = xTaskGetTickCount();
+        }
+
+        if (Button_take_long_press() && !Faults_active())
+        {
+            Stress_toggle();
             slot_start = xTaskGetTickCount();
         }
 
@@ -42,6 +49,22 @@ void app_main(void)
             Faults_step();
             Tlv_reset(&parser);
             slot_start = xTaskGetTickCount();
+        }
+
+        if (Stress_active())
+        {
+            if ((xTaskGetTickCount() - slot_start) >= FAULT_SLOT_TICKS)
+            {
+                Stress_step();
+                slot_start = xTaskGetTickCount();
+            }
+            if (Stress_active())
+            {
+                for (uint32_t i = 0u; i < Stress_frames_per_pass(); i++)
+                {
+                    StubFrames_send_temperature_quiet();
+                }
+            }
         }
 
         int received = StubLink_read(chunk, sizeof chunk, STUB_READ_MS);

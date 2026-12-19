@@ -31,6 +31,15 @@ bytes it reads are answered with a temperature report. After the last entry the 
 returns to normal mode on its own; a button press at any time also cancels fault mode
 and restores 115200 8N1 with no inversion.
 
+## Stress mode
+
+Press and hold the BOOT button (GPIO9) to switch between normal and stress mode.
+Entering stress mode prints the table stored in `main/stress.c`, then the stub sends
+temperature reports without being polled at 100, 200, 400, 800 and 1400 frames per
+second, 10 seconds each. Polls from the application are still answered while it
+streams. After the last step it returns to normal mode on its own; holding the button again cancels
+stress mode at any time.
+
 ## Build and flash
 
 ```bash
